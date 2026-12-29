@@ -1,17 +1,35 @@
 # MatanelPDB
 
-I'm building a self contained PDB parser in C++, with a Windows kernel side that
-will download the matching PDB and use the same parser inside a driver.
+I'm writing a C++ parser for Windows debug information. I want to be able
+to ask a PDB for a type, a field offset or a symbol instead of keeping a
+table of offsets for every Windows build. I'm writing the parsing code
+myself to understand how PE, MSF, PDB and CodeView fit together. I want
+to use the same code in user mode and in a Windows driver.
 
-Basically, I want to ask the PDB where something is instead of keeping a table
-of offsets for every Windows build.
+The parser reads CodeView data from an executable, follows the MSF 7
+stream directory and returns individual type records from a PDB. I'm
+still working on the symbol and type queries.
 
-The parser is meant to work in both user mode and kernel mode. I'm writing the
-parsing implementation myself to understand how PE, MSF, PDB and CodeView fit
-together. This is still work in progress, the final symbol and type API is not
-usable yet.
+## Which sample.pdb goes with this executable?
 
-Licensed under [Apache 2.0](LICENSE).
+I can build the same project twice and get two files called `sample.pdb`.
+Even the age can be the same. The executable tells me what to look for
+in its [RSDS record](https://github.com/slep2-0/MatanelPDB/blob/a10abf54863067dedd6461a2ace5976a2268d60e/src/pe/Rsds.cpp#L61-L90).
+I compare that GUID and age with the ones in the
+[PDB Info stream](https://github.com/slep2-0/MatanelPDB/blob/a10abf54863067dedd6461a2ace5976a2268d60e/src/pdb/PdbInfo.cpp#L25-L78).
+
+From an x64 Visual Studio Developer PowerShell in the repository root, run
+
+```powershell
+.\examples\identity\Run.ps1
+```
+
+The [host example](examples/identity/) builds both pairs locally and tries
+all four combinations. It also checks a 32-byte read that crosses a stream
+block boundary. The example uses MSVC and the Windows SDK. It runs in user
+mode without a driver or a symbol download.
+
+[Read the parser](src/) · [Build the library and diagnostic](#building) · [Apache 2.0](LICENSE)
 
 ## What I want it to do
 
@@ -27,9 +45,8 @@ Parse its symbols and types
 Answer queries
 ```
 
-These are examples of the queries I want, the final names and signatures can
-still change. This is planned usage, not code you can compile against the
-current public header:
+I want to use the public API like this. These queries are still planned
+and the names and signatures can change.
 
 ```text
 GetSymbolAddress("PsActiveProcessHead")
@@ -65,8 +82,9 @@ filename, GUID and Age. This path has been demonstrated in a test VM.
 **Example:** the diagnostic can print the identity of `ntkrnlmp.pdb` associated
 with that loaded image. The Windows build number alone is not the lookup key.
 
-**Next:** construct the symbol server request and validate the downloaded PDB
-against that identity before exposing query results.
+**Next:** build the symbol server request and check the downloaded PDB
+against the image identity. The host example compares a loaded EXE with a
+local PDB. The driver does not perform that download or comparison yet.
 
 ### MSF container and streams
 
@@ -177,6 +195,7 @@ The user's Python integration script is their own part.
 | `platform/windows-kernel/` | Kernel image discovery and allocation support |
 | `examples/diagnostic/` | The standalone diagnostic driver |
 | `examples/driver/` | Original KMDF template, excluded from the active solution |
+| [`examples/identity/`](examples/identity/) | User-mode test for matched and mismatched PDBs |
 | `tests/` | Host PE and RSDS smoke test source |
 
 The intended distribution is a header plus source files. Add `include/` to
