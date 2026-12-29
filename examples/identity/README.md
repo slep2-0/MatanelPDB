@@ -32,18 +32,41 @@ are different, the recorded filename is identical.
    the records consume the declared byte range and that the count equals
    `TypeIndexEnd - TypeIndexBegin`.
 
-## Why the file offset can go backwards
+## Where did the last letter of Matanel go?
 
-Suppose the first two TPI blocks are **9** and **4**. With 4,096 bytes per
-block, a 32-byte read at logical offset 4,080 has two parts.
+In one MSVC x64 build of this example, a type name in the PDB was split
+right after `Matane`. The type was the parser's own
+[TpiHeader](https://github.com/slep2-0/MatanelPDB/blob/a10abf54863067dedd6461a2ace5976a2268d60e/src/pdb/Tpi.h#L26-L42).
 
-| Logical bytes in TPI | File block | First byte in the file | Length |
-| --- | --- | --- | --- |
-| 4,080 to 4,095 | 9 | 9 × 4,096 + 4,080 = 40,944 | 16 |
-| 4,096 to 4,111 | 4 | 4 × 4,096 = 16,384 | 16 |
+```text
+File block 337, last 6 bytes     Matane
+File block 223, first 20 bytes         lPDB::PDB::TpiHeader
+```
 
-Continuing past the end of file block 9 would read from block 10.
-The block list is what tells the reader to go back to block 4. Your block numbers, GUIDs and record counts will vary with the build.
+The type information stream (TPI, stream 2) started with file blocks
+`[337, 223, 224, ...]`. This PDB used 4,096 bytes per block. The 26 bytes
+of the name were consecutive in the stream.
+
+| Offset in TPI | File block | File offset | Bytes |
+| ---: | ---: | ---: | ---: |
+| 4,090 | 337 | 337 × 4,096 + 4,090 = 1,384,442 | 6 |
+| 4,096 | 223 | 223 × 4,096 = 913,408 | 20 |
+
+Reading straight through would have landed in block 338, part of the IPI
+hash stream in this file. The read would still be inside the file. The
+`l` was 460 KiB earlier than that, at the start of block 223.
+
+[CopyMsf7StreamRange](https://github.com/slep2-0/MatanelPDB/blob/a10abf54863067dedd6461a2ace5976a2268d60e/src/msf/msf.cpp#L778-L806)
+looks up the file block again each time it crosses a block boundary.
+In this sample, reading 26 bytes at TPI offset 4,090 returned
+`MatanelPDB::PDB::TpiHeader`. LLVM confirmed the name was in an
+80-byte `LF_STRUCTURE` record at type index `0x102C`. The structure
+itself is 56 bytes.
+
+The [example](Match.cpp) checks a 32-byte range starting at 4,080 against
+the two file blocks and walks all the type records. It doesn't look for a
+particular name. Even a rebuild from the same sources can put a different
+record at that boundary.
 
 ## Check the result independently
 
